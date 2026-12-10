@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.DS_Store
+.venv/
+env/
+.pytest_cache/
+.taste-skill/
+.playwright-mcp/
+
+# Chroma database made by local_flan_t5_with_langchain.ipynb
+db/

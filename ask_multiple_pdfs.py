@@ -1,119 +1,31 @@
 import streamlit as st
-from dotenv import load_dotenv
-from PyPDF2 import PdfReader
-from langchain.text_splitter import CharacterTextSplitter
-from langchain.embeddings import OpenAIEmbeddings, HuggingFaceInstructEmbeddings
-from langchain.vectorstores import FAISS
-from langchain.chat_models import ChatOpenAI
-from langchain.memory import ConversationBufferMemory
-from langchain.chains import ConversationalRetrievalChain
-from htmlTemplates import css, bot_template, user_template
-from langchain.llms import HuggingFaceHub
-from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
-from transformers import pipeline
-from langchain.llms import HuggingFacePipeline
-from langchain.vectorstores import Chroma
-from langchain.text_splitter import RecursiveCharacterTextSplitter
-from langchain.chains import RetrievalQA
-from langchain.document_loaders import PyPDFLoader, DirectoryLoader
-from langchain.embeddings import HuggingFaceInstructEmbeddings
 
-def get_pdf_text(pdf_docs): # Understood & No modification reqr
-    text = ""
-    for pdf in pdf_docs:
-        pdf_reader = PdfReader(pdf)
-        for page in pdf_reader.pages:
-            text += page.extract_text()
-    return text
-
-
-def get_text_chunks(text): # Understood & No modification reqr
-    text_splitter = CharacterTextSplitter(
-        separator="\n",
-        chunk_size=1000,
-        chunk_overlap=200,
-        length_function=len
-    )
-    chunks = text_splitter.split_text(text)
-    return chunks
-
-
-def get_vectorstore(text_chunks):
-    # embeddings = OpenAIEmbeddings()
-    # embeddings = HuggingFaceInstructEmbeddings(model_name="hkunlp/instructor-xl")
-    # Pass the directory path where the embedding model is stored on your system
-    embedding_model_name = "../model/instructor-base"
-
-    # Initialize an instance of HuggingFaceInstructEmbeddings
-    instructor_embeddings = HuggingFaceInstructEmbeddings(
-        model_name=embedding_model_name,
-        model_kwargs={"device": "cpu"}  # Specify the device to be used for inference (GPU - "cuda" or CPU - "cpu")
-    )
-    embeddings = instructor_embeddings
-    vectorstore = FAISS.from_texts(texts=text_chunks, embedding=embeddings)
-    return vectorstore
-
-
-def get_conversation_chain(vectorstore):
-    memory = ConversationBufferMemory(memory_key='chat_history', return_messages=True)
-    # Pass the directory path where the model is stored on your system
-    model_name = "../model/flan-t5-large/"
-
-    # Initialize a tokenizer for the specified model
-    tokenizer = AutoTokenizer.from_pretrained(model_name)
-
-    # Initialize a model for sequence-to-sequence tasks using the specified pretrained model
-    model = AutoModelForSeq2SeqLM.from_pretrained(model_name)
-
-    # Create a pipeline for text-to-text generation using a specified model and tokenizer
-    pipe = pipeline(
-        "text2text-generation",  # Specify the task as text-to-text generation
-        model=model,              # Use the previously initialized model
-        tokenizer=tokenizer,      # Use the previously initialized tokenizer
-        max_length=512,           # Set the maximum length for generated text to 512 tokens
-        temperature=0,            # Set the temperature parameter for controlling randomness (0 means deterministic)
-        top_p=0.95,  
-        # do_sample = True,              # Set the top_p parameter for controlling the nucleus sampling (higher values make output more focused)
-        repetition_penalty=1.15   # Set the repetition_penalty to control the likelihood of repeated words or phrases
-    )
-
-    # Create a Hugging Face pipeline for local  language model (LLM) using the 'pipe' pipeline
-    llm = HuggingFacePipeline(pipeline=pipe)
-
-
-    
-    # conversation_chain = RetrievalQA.from_chain_type(llm=local_llm, chain_type="stuff", retriever=vectorstore.as_retriever(), return_source_documents=True, memory=memory)
-
-
-    # llm = ChatOpenAI()
-    # llm = HuggingFaceHub(repo_id="google/flan-t5-xxl", model_kwargs={"temperature":0.5, "max_length":512})
-
-    
-    conversation_chain = ConversationalRetrievalChain.from_llm(
-        llm=llm,
-        retriever=vectorstore.as_retriever(),
-        memory=memory
-    )
-    return conversation_chain
+from htmlTemplates import bot_template, css, user_template
+from pdf_rag import (
+    get_conversation_chain,
+    get_pdf_text,
+    get_text_chunks,
+    get_vectorstore,
+    llm_model_name,
+    render_message,
+)
 
 
 def handle_userinput(user_question):
-    response = st.session_state.conversation({'question': user_question})
-    st.session_state.chat_history = response['chat_history']
+    if st.session_state.conversation is None:
+        # Without this check, asking before "Process" crashed with a TypeError.
+        st.warning("Upload your PDFs and click 'Process' first.")
+        return
+    response = st.session_state.conversation.invoke({"question": user_question})
+    st.session_state.chat_history = response["chat_history"]
 
     for i, message in enumerate(st.session_state.chat_history):
-        if i % 2 == 0:
-            st.write(user_template.replace(
-                "{{MSG}}", message.content), unsafe_allow_html=True)
-        else:
-            st.write(bot_template.replace(
-                "{{MSG}}", message.content), unsafe_allow_html=True)
+        template = user_template if i % 2 == 0 else bot_template
+        st.write(render_message(template, message.content), unsafe_allow_html=True)
 
 
 def main():
-    # load_dotenv()
-    st.set_page_config(page_title="Chat with multiple PDFs",
-                       page_icon=":books:")
+    st.set_page_config(page_title="Chat with multiple PDFs", page_icon=":books:")
     st.write(css, unsafe_allow_html=True)
 
     if "conversation" not in st.session_state:
@@ -122,6 +34,7 @@ def main():
         st.session_state.chat_history = None
 
     st.header("Chat with multiple PDFs :books:")
+    st.caption(f"Runs on your computer with {llm_model_name()}. No API key needed.")
     user_question = st.text_input("Ask a question about your documents:")
     if user_question:
         handle_userinput(user_question)
@@ -129,25 +42,28 @@ def main():
     with st.sidebar:
         st.subheader("Your documents")
         pdf_docs = st.file_uploader(
-            "Upload your PDFs here and click on 'Process'", accept_multiple_files=True)
+            "Upload your PDFs here and click on 'Process'",
+            type="pdf",
+            accept_multiple_files=True,
+        )
         if st.button("Process"):
+            if not pdf_docs:
+                st.warning("Choose at least one PDF first.")
+                return
             with st.spinner("Processing"):
-                st.write("Processing your documents...")
                 st.write("It will take a while based on your cpu and number of documents...")
-                # get pdf text
                 raw_text = get_pdf_text(pdf_docs)
-
-                # get the text chunks
                 text_chunks = get_text_chunks(raw_text)
-
-                # create vector store
-                # vectorstore = get_vectorstore(text_chunks)
-                vectorstore = get_vectorstore(text_chunks)
-
-                # create conversation chain
+                try:
+                    vectorstore = get_vectorstore(text_chunks)
+                except ValueError as err:
+                    st.error(str(err))
+                    return
                 st.session_state.conversation = get_conversation_chain(vectorstore)
-                st.success("Documents processed successfully!")
+                st.success(
+                    f"Documents processed successfully! {len(text_chunks)} chunks are ready."
+                )
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

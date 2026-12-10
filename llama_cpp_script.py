@@ -1,12 +1,16 @@
+import os
+
 from llama_cpp import Llama
 
 
 # Global Variables
-my_model_path = "llama.cpp/models/quantized_q4_1.gguf"
+# Point LLAMA_MODEL_PATH at any GGUF file. The 2024 run used a quantized
+# Zephyr model at the default path below.
+my_model_path = os.environ.get("LLAMA_MODEL_PATH", "llama.cpp/models/quantized_q4_1.gguf")
 CONTEXT_SIZE = 512
 
 # Load the model
-zephyr_model = Llama(model_path = my_model_path, n_ctx = CONTEXT_SIZE)
+zephyr_model = Llama(model_path = my_model_path, n_ctx = CONTEXT_SIZE, verbose = False)
 
 # Define the Parameters
 def generate_text_from_prompt(user_prompt, max_tokens = 100, temperature = 0.3, top_p = 0.1, echo = True, stop = ["Q", "\n"]):
