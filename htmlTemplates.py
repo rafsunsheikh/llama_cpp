@@ -1,3 +1,8 @@
+# Chat bubble styles adapted from Alejandro AO's ask-multiple-pdfs tutorial
+# (https://github.com/alejandro-ao/ask-multiple-pdfs).
+# The avatars are now plain letters drawn with CSS. Before, the user avatar
+# was fetched from an outside image host, and the bot avatar pointed at a
+# local file that Streamlit does not serve, so it never showed.
 css = '''
 <style>
 .chat-message {
@@ -12,33 +17,29 @@ css = '''
 .chat-message .avatar {
   width: 20%;
 }
-.chat-message .avatar img {
-  max-width: 78px;
-  max-height: 78px;
-  border-radius: 50%;
-  object-fit: cover;
+.chat-message .avatar span {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 56px; height: 56px; border-radius: 50%;
+  background: #f0e6d2; color: #2b313e; font-weight: 700; font-family: sans-serif;
 }
 .chat-message .message {
   width: 80%;
   padding: 0 1.5rem;
   color: #fff;
 }
+</style>
 '''
 
 bot_template = '''
 <div class="chat-message bot">
-    <div class="avatar">
-        <img src="chatbot_2_logo.jpg" style="max-height: 78px; max-width: 78px; border-radius: 50%; object-fit: cover;">
-    </div>
+    <div class="avatar"><span>T5</span></div>
     <div class="message">{{MSG}}</div>
 </div>
 '''
 
 user_template = '''
 <div class="chat-message user">
-    <div class="avatar">
-        <img src="https://i.ibb.co/rdZC7LZ/Photo-logo-1.png">
-    </div>    
+    <div class="avatar"><span>You</span></div>
     <div class="message">{{MSG}}</div>
 </div>
 '''

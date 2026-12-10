@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest==9.2.0
+# Only for llama_cpp_script.py
+llama-cpp-python==0.3.38
