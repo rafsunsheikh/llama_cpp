@@ -75,8 +75,9 @@ Short facts printed on the page come back well. Questions that need the whole pa
 - Sample PDF: Kiran Fahd and Shah J. Miah, "Designing and evaluating a big data analytics approach for predicting students' success factors", Journal of Big Data 10, 159 (2023), https://doi.org/10.1186/s40537-023-00835-z, open access under CC BY 4.0.
 - Models: [google/flan-t5-base](https://huggingface.co/google/flan-t5-base) (Apache 2.0), [sentence-transformers/all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) (Apache 2.0).
 - Libraries: Streamlit, LangChain, FAISS, Hugging Face Transformers, sentence-transformers, pypdf, llama-cpp-python.
+- Wikipedia text: `faiss/` holds a search index built from the English Wikipedia article "Muhammad Yunus" (https://en.wikipedia.org/wiki/Muhammad_Yunus), by Wikipedia contributors, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). The index is shared under the same licence.
 - Page font: Jost by indestructible type*, SIL Open Font License (`docs/assets/fonts/OFL-Jost.txt`).
 
 ## Licence
 
-This repo has no licence file yet, so by default others may not reuse the code.
+The code is under the MIT licence (see [LICENSE](LICENSE)). The licence covers the code only. The sample PDF, the models, the Wikipedia text and the font keep their own licences, listed above.
