@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 fill=%27%23161c1a%27/%3E%3Ctext x=%2716%27 y=%2722%27 font-size=%2716%27 text-anchor=%27middle%27 fill=%27%239fc7b8%27 font-family=%27sans-serif%27%3ET5%3C/text%3E%3C/svg%3E">
+<title>Chat with PDFs on a laptop · llama_cpp</title>
+<meta name="description" content="A 2024 Streamlit app that answers questions about your PDFs with Flan-T5 and a FAISS index, both running on your own computer. No API key.">
+<link rel="canonical" href="https://rafsunsheikh.github.io/llama_cpp/">
+<meta property="og:title" content="Chat with PDFs on a laptop">
+<meta property="og:description" content="Ask your PDFs questions with Flan-T5 running on your own computer. Real answers from a real run, wrong ones included.">
+<meta property="og:image" content="https://rafsunsheikh.github.io/llama_cpp/assets/app-chat.png">
+<link rel="preload" href="assets/fonts/jost-latin.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:"Jost";src:url("assets/fonts/jost-latin.woff2") format("woff2");font-weight:400 700;font-display:swap}
+:root{
+  --bg:#161c1a;--surface:#1f2725;--raise:#28312e;--ink:#e3e2da;--muted:#a9aea6;
+  --accent:#9fc7b8;--accent-ink:#161c1a;--wrong:#e0b3a4;
+  --step-small:clamp(.8125rem,.79rem + .1vw,.875rem);
+  --step-body:clamp(1.0625rem,1rem + .25vw,1.1875rem);
+  --step-lead:clamp(1.25rem,1.1rem + .7vw,1.625rem);
+  --step-head:clamp(2rem,1.3rem + 3.2vw,4rem);
+  --m:clamp(20px,3vw,40px);
+  --ease:cubic-bezier(.16,1,.3,1);
+}
+*{box-sizing:border-box;margin:0}
+html{background:var(--bg);color:var(--ink);font-family:"Jost",system-ui,sans-serif;-webkit-text-size-adjust:100%;scrollbar-color:var(--raise) var(--bg)}
+body{font-size:var(--step-body);line-height:1.5;overflow-x:hidden}
+::selection{background:var(--accent);color:var(--accent-ink)}
+a{color:inherit;text-underline-offset:.2em;text-decoration-thickness:1px}
+a:hover{color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+img{display:block;max-width:100%;height:auto}
+h1,h2,h3{font-weight:700;letter-spacing:-.02em;line-height:1.05;text-wrap:balance}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.skip{position:absolute;left:-999px}.skip:focus{left:var(--m);top:8px;background:var(--accent);color:var(--accent-ink);padding:8px 12px;z-index:9}
+.btn{display:inline-flex;align-items:center;min-height:48px;padding:0 22px;background:var(--accent);color:var(--accent-ink);font-weight:500;text-decoration:none;transition:transform .2s var(--ease),background .2s}
+.btn:hover{color:var(--accent-ink);background:#b5d6c9;transform:translateY(-2px)}
+.btn:active{transform:translateY(0)}
+
+/* hero */
+.hero{display:grid;grid-template-columns:1fr 1fr;min-height:100svh}
+.hero-left{position:relative;display:flex;flex-direction:column;justify-content:flex-end;padding:var(--m);padding-bottom:clamp(40px,7vh,88px)}
+.mark{position:absolute;top:var(--m);left:var(--m);font-weight:500;font-size:1rem;text-decoration:none}
+.hero h1{font-size:clamp(2.1rem,.9rem + 4.4vw,5.25rem);text-transform:uppercase;line-height:.92;letter-spacing:-.03em;white-space:nowrap}
+.hero h1 .line{display:block;overflow:hidden;padding-bottom:.04em}
+.hero h1 .line span{display:block}
+.hero .lede{margin-top:36px;max-width:44ch;font-size:var(--step-lead);line-height:1.35}
+.hero .lede-small{margin-top:14px;max-width:52ch;color:var(--muted)}
+.hero .actions{margin-top:32px;display:flex;gap:24px;align-items:center;flex-wrap:wrap}
+.hero .actions a:not(.btn){min-height:44px;display:inline-flex;align-items:center}
+.hero-right{background:var(--surface);display:flex;align-items:center;justify-content:center;padding:calc(var(--m) * 2) var(--m);position:relative}
+.toplink{position:absolute;top:var(--m);right:var(--m);font-size:.9375rem;min-height:24px}
+
+/* the live fragment: a replay of the recorded run */
+.replay{width:min(100%,560px);background:#f5f6f4;color:#1d2321;font-size:14px;line-height:1.45;border-radius:6px;overflow:hidden}
+.replay-bar{display:flex;justify-content:space-between;gap:12px;padding:12px 16px;background:#e6e9e6;font-size:13px;color:#3d4542}
+.replay-bar b{font-weight:500;color:#1d2321}
+.replay-qs{display:flex;flex-wrap:wrap;gap:6px;padding:14px 16px 4px}
+.replay-qs button{font:inherit;font-size:13px;min-height:36px;padding:6px 12px;border:1px solid #c9cbc4;background:#fff;color:#1d2321;border-radius:4px;cursor:pointer;text-align:left;transition:background .15s,border-color .15s}
+.replay-qs button:hover{border-color:#3d6b5c}
+.replay-qs button[aria-pressed="true"]{background:#2b313e;border-color:#2b313e;color:#fff}
+.turn{padding:12px 16px 16px}
+.msg{display:flex;gap:12px;padding:14px;border-radius:4px;color:#fff;margin-top:8px}
+.msg .av{flex:none;width:36px;height:36px;border-radius:50%;background:#f0e6d2;color:#2b313e;font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center}
+.msg.user{background:#2b313e}.msg.bot{background:#475063}
+.msg p{max-height:9.5em;overflow:auto}
+.verdict{display:flex;justify-content:space-between;gap:12px;margin-top:10px;font-size:13px;color:#3d4542}
+.verdict span:last-child{white-space:nowrap}
+.verdict .ok{color:#2f6b55;font-weight:500}.verdict .no{color:#9a3d22;font-weight:500}
+
+main section{padding:clamp(96px,12vw,200px) var(--m) 0}
+
+/* intro */
+.intro .lead{font-size:clamp(1.375rem,1rem + 1.2vw,2rem);line-height:1.25;max-width:54ch}
+.intro .cols{display:grid;grid-template-columns:repeat(4,1fr);gap:28px;margin-top:72px}
+.intro .cols p{font-size:1rem;line-height:1.5;color:var(--muted)}
+.intro .cols b{color:var(--ink);font-weight:500}
+.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+/* showcase */
+.show h2,.how h2,.trail h2,.credits h2{font-size:var(--step-head);max-width:18ch}
+.show-row{display:grid;grid-template-columns:7fr 5fr;gap:24px;margin-top:56px;align-items:start}
+.show figure{background:var(--surface);padding:clamp(12px,1.6vw,24px)}
+.show figcaption{margin-top:14px;font-size:var(--step-small);color:var(--muted);max-width:60ch}
+.show .stack{display:grid;gap:24px}
+.show .paper{background:#fff;padding:0}
+.show .paper img{width:100%}
+.show .paper figcaption{background:var(--surface);margin:0;max-width:none;padding:14px clamp(12px,1.6vw,24px)}
+
+/* how it works */
+.how-col{max-width:760px;margin-left:clamp(0px,20vw,300px)}
+.how h2{margin-bottom:56px}
+.step{margin-bottom:88px}
+.step:last-child{margin-bottom:0}
+.step h3{font-size:1.25rem;font-weight:500;letter-spacing:0;line-height:1.3;max-width:40ch}
+.step > p{margin-top:10px;max-width:60ch;color:var(--muted)}
+.call{position:relative;margin-top:18px;background:var(--surface);padding:20px;max-width:560px}
+.call pre{font-size:14px;line-height:1.6;overflow-x:auto;white-space:pre}
+.copy{position:absolute;top:10px;right:10px;font:inherit;font-size:13px;min-height:32px;padding:4px 12px;background:var(--raise);color:var(--ink);border:0;cursor:pointer}
+.copy:hover{background:var(--accent);color:var(--accent-ink)}
+.resp{margin-top:16px;margin-left:56px;max-width:504px}
+.resp.wide{max-width:none;margin-left:56px}
+.log{background:#0e1211;color:#cfd3cb;padding:18px 20px;font-size:13px;line-height:1.6;white-space:pre-wrap}
+.log .hi{color:var(--accent)}
+.resp img{width:100%}
+
+/* trail */
+.trail-head{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;flex-wrap:wrap}
+.trail-body{display:grid;grid-template-columns:200px 1fr;gap:40px;margin-top:56px}
+.tabs{display:flex;flex-direction:column;gap:6px}
+.tabs button{font:inherit;text-align:left;min-height:64px;padding:10px 16px;background:var(--surface);color:var(--ink);border:0;cursor:pointer;transition:background .15s}
+.tabs button small{display:block;font-size:13px;color:var(--muted)}
+.tabs button:hover{background:var(--raise)}
+.tabs button[aria-selected="true"]{background:var(--ink);color:var(--bg)}
+.tabs button[aria-selected="true"] small{color:#3d4542}
+.bands{list-style:none;padding:0;display:grid;gap:4px}
+.bands li{display:grid;grid-template-columns:minmax(150px,1.1fr) 3fr;gap:20px;padding:18px 20px;background:var(--surface)}
+.bands li:nth-child(even){background:var(--raise)}
+.bands .what{font-weight:500;font-size:1rem;overflow-wrap:anywhere}
+.bands p{font-size:1rem;color:var(--muted)}
+.bands p b{color:var(--ink);font-weight:500}
+[role="tabpanel"][hidden]{display:none}
+
+/* built with */
+.built{display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap;padding:clamp(96px,10vw,150px) var(--m)}
+.built p{font-size:1.125rem;color:var(--muted)}
+.built ul{list-style:none;padding:0;display:flex;flex:1;justify-content:space-between;gap:20px 32px;flex-wrap:wrap;max-width:1000px}
+.built li{font-size:1.375rem;font-weight:500}
+
+/* footer tiles */
+footer{display:grid;grid-template-columns:repeat(12,1fr);gap:8px;padding:8px}
+.tile{background:var(--surface);padding:24px;min-height:220px;display:flex;flex-direction:column;justify-content:space-between;gap:20px}
+.t-state{grid-column:1/5}.t-nav{grid-column:5/8}.t-run{grid-column:8/10}.t-mail{grid-column:10/13}
+.t-state p{font-size:1.25rem;line-height:1.35}
+.t-state small,.tile small{font-size:13px;color:var(--muted);line-height:1.5}
+.t-nav ul{list-style:none;padding:0;display:grid;gap:6px}
+.t-nav a{display:inline-block;min-height:28px}
+.t-mail a{font-size:1.0625rem;overflow-wrap:anywhere}
+.t-word{grid-column:1/9;background:var(--ink);color:var(--bg);min-height:320px;align-items:center;justify-content:center}
+.t-word span{font-size:clamp(3rem,9vw,9rem);font-weight:700;text-transform:uppercase;letter-spacing:-.03em;line-height:1}
+.t-go{grid-column:9/13;background:var(--accent);color:var(--accent-ink);min-height:320px;text-decoration:none;transition:background .2s}
+.t-go:hover{background:#b5d6c9;color:var(--accent-ink)}
+.t-go span{font-size:1.75rem;font-weight:500;line-height:1.2}
+.t-go svg{align-self:flex-end;transition:transform .25s var(--ease)}
+.t-go:hover svg{transform:translate(4px,-4px)}
+.credits{padding-bottom:clamp(96px,10vw,150px)}
+.credits ol{margin-top:40px;display:grid;grid-template-columns:repeat(2,1fr);gap:16px 40px;font-size:1rem;color:var(--muted);padding-left:1.2em;max-width:1200px}
+.credits ol b{color:var(--ink);font-weight:500}
+
+/* motion */
+.js .rise{opacity:0;transform:translateY(24px);transition:opacity .7s var(--ease),transform .7s var(--ease)}
+.js .rise.in{opacity:1;transform:none}
+.js .hero h1 .line span{transform:translateY(105%);animation:lift .9s var(--ease) forwards}
+.js .hero h1 .line:nth-child(2) span{animation-delay:.11s}
+.js .js .hero .after{opacity:0;animation:fade .7s var(--ease) .5s forwards}
+@keyframes lift{to{transform:none}}
+@keyframes fade{to{opacity:1}}
+.shot{overflow:hidden}
+.shot img{transition:transform 1.2s var(--ease)}
+.shot:hover img{transform:scale(1.02)}
+@media (prefers-reduced-motion:reduce){
+  .js .rise,.js .hero h1 .line span,.js .hero .after{opacity:1;transform:none;animation:none;transition:none}
+  .shot img,.btn,.t-go svg{transition:none}
+}
+
+@media (max-width:900px){
+  .hero{grid-template-columns:1fr}
+  .hero-right{padding:72px 16px 40px}
+  .hero-left{padding-top:96px;padding-bottom:48px}
+  .mark{top:28px;left:20px}
+  .intro .cols{grid-template-columns:1fr 1fr;gap:32px 20px}
+  .show-row{grid-template-columns:1fr}
+  .how-col{margin-left:0}
+  .resp,.resp.wide{margin-left:0}
+  .trail-body{grid-template-columns:1fr;gap:20px}
+  .tabs{flex-direction:row;position:sticky;top:0;z-index:2;background:var(--bg);padding:6px 0}
+  .tabs button{flex:1;min-height:56px;padding:8px 10px}
+  .bands li{grid-template-columns:1fr;gap:6px}
+  .credits ol{grid-template-columns:1fr}
+  .call{padding-top:52px}
+  .built ul{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .built li{font-size:1.125rem}
+  footer{grid-template-columns:1fr 1fr;gap:6px;padding:6px}
+  .tile{min-height:160px;padding:20px}
+  .t-word,.t-go{grid-column:1/-1;min-height:160px}
+  .t-word{order:-2}.t-go{order:-1}
+  .t-nav,.t-mail{grid-column:span 1}
+  .t-run,.t-state{grid-column:span 1}
+}
+@media (max-width:520px){
+  .intro .cols{grid-template-columns:1fr}
+  .t-run,.t-state,.t-nav,.t-mail{grid-column:1/-1}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="hero">
+  <div class="hero-left">
+    <a class="mark" href="https://github.com/rafsunsheikh/llama_cpp">rafsunsheikh / llama_cpp</a>
+    <h1 aria-label="Chat with PDFs on a laptop"><span class="line" aria-hidden="true"><span>Chat with PDFs</span></span><span class="line" aria-hidden="true"><span>on a laptop</span></span></h1>
+    <div class="after">
+      <p class="lede">A small Streamlit app from 2024. You upload PDFs, ask a question, and Flan-T5 answers from the pages that match. Both models run on your own computer.</p>
+      <p class="lede-small">No API key and no graphics card. The panel on this page replays a real run from December 2026, wrong answers included.</p>
+      <div class="actions">
+        <a class="btn" href="https://github.com/rafsunsheikh/llama_cpp">See the code on GitHub</a>
+        <a href="#how">How to run it</a>
+      </div>
+    </div>
+  </div>
+  <div class="hero-right">
+    <a class="toplink" href="#differs">How it differs from my other PDF chats</a>
+    <div class="replay" data-ui aria-label="Replay of a recorded run">
+      <div class="replay-bar"><span><b>Recorded run</b> · google/flan-t5-base</span><span>1 PDF · 72 chunks</span></div>
+      <div class="replay-qs" role="group" aria-label="Pick a question">
+        <button type="button" data-q="0" aria-pressed="true">Which journal published this article?</button>
+        <button type="button" data-q="1" aria-pressed="false">What research method does the paper use?</button>
+        <button type="button" data-q="2" aria-pressed="false">What does the paper try to predict?</button>
+        <button type="button" data-q="3" aria-pressed="false">Who are the authors?</button>
+        <button type="button" data-q="4" aria-pressed="false">What is the capital of France?</button>
+      </div>
+      <div class="turns" aria-live="polite">
+        <div class="turn" data-a="0">
+          <div class="msg user"><span class="av">You</span><p>Which journal published this article?</p></div>
+          <div class="msg bot"><span class="av">T5</span><p>Fahd and Miah Journal of Big Data (2023) 10:159</p></div>
+          <div class="verdict"><span class="ok">Right. It copied the page header.</span><span>5.1 s</span></div>
+        </div>
+        <div class="turn" data-a="1">
+          <div class="msg user"><span class="av">You</span><p>What research method does the paper use?</p></div>
+          <div class="msg bot"><span class="av">T5</span><p>DSR methodology from IS and Design based research (DBR) methodology</p></div>
+          <div class="verdict"><span class="ok">Right. DSR is design science research.</span><span>3.5 s</span></div>
+        </div>
+        <div class="turn" data-a="2">
+          <div class="msg user"><span class="av">You</span><p>What does the paper try to predict?</p></div>
+          <div class="msg bot"><span class="av">T5</span><p>BDAS as a DSR artefact</p></div>
+          <div class="verdict"><span class="no">Wrong. The paper predicts students at risk of dropping out.</span><span>3.2 s</span></div>
+        </div>
+        <div class="turn" data-a="3">
+          <div class="msg user"><span class="av">You</span><p>Who are the authors?</p></div>
+          <div class="msg bot"><span class="av">T5</span><p>Hasan N, Bao Y, Miah SJ. Exploring the impact of ICT usage among indigenous people and their quality of Life: operationalizing Sen’s capability approach, Inf Technol Dev. 2021;25(4):313–323 67. Hasan N, Bao Y, Miah SJ. Exploring the impact of ICT usage among indigenous people and their quality of Life [answer cut here; the model kept going through the reference list]</p></div>
+          <div class="verdict"><span class="no">Wrong. It found the reference list, not the title page. The authors are Kiran Fahd and Shah J. Miah.</span><span>26.1 s</span></div>
+        </div>
+        <div class="turn" data-a="4">
+          <div class="msg user"><span class="av">You</span><p>What is the capital of France?</p></div>
+          <div class="msg bot"><span class="av">T5</span><p>Provence-Alpes-Côte-d'Azur</p></div>
+          <div class="verdict"><span class="no">Wrong, and it should have said the PDF does not say.</span><span>3.4 s</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <section class="intro" aria-labelledby="intro-h">
+    <h2 id="intro-h" class="visually-hidden">What this is</h2>
+    <p class="lead rise">I built this in early 2024 to learn retrieval: find the parts of a PDF closest to a question and let a small model answer from them. In 2026 I made it run again.</p>
+    <div class="cols">
+      <p class="rise"><b>What it is.</b> A Streamlit web page with a file box and a question box. Behind it, LangChain joins four parts: pypdf reads the text, a splitter cuts it into 1000-character pieces, FAISS finds the closest pieces, and Flan-T5 writes the answer.</p>
+      <p class="rise"><b>Where it runs.</b> On your own computer. The first run downloads about 1 GB of model files from Hugging Face. After that nothing leaves your machine. I tested it with Python 3.13 on an Apple silicon Mac.</p>
+      <p class="rise"><b>Who it is for.</b> Anyone who wants to read a short, working example of chat over PDFs before reaching for a big model. It is a learning project, not a product: the answers are short and often wrong, as the panel above shows.</p>
+      <p class="rise" id="differs"><b>How it differs.</b> My <a href="https://rafsunsheikh.github.io/chat_with_multiple_docs/">Chat with your PDFs</a> calls Mistral-7B over the internet with a token. My <a href="https://rafsunsheikh.github.io/learning_llm/">Document chat with LlamaCPP</a> reads one text file with a chat model in llama.cpp. This one keeps everything local and uses Flan-T5, a small model trained to answer from a given text.</p>
+    </div>
+  </section>
+
+  <section class="show" aria-labelledby="show-h">
+    <h2 id="show-h" class="rise">The app, running</h2>
+    <div class="show-row">
+      <figure class="rise shot">
+        <img src="assets/app-chat.png" width="1280" height="860" alt="The Streamlit app with one PDF uploaded. Two questions and Flan-T5's answers appear as dark chat bubbles: the journal name and the research method.">
+        <figcaption>Two questions about the sample paper, answered by flan-t5-base on a laptop. Screenshot from the December 2026 run.</figcaption>
+      </figure>
+      <div class="stack">
+        <figure class="rise shot">
+          <img src="assets/app-guard.png" width="1280" height="860" alt="The app before any PDF is processed. A yellow note says: Upload your PDFs and click 'Process' first." loading="lazy">
+          <figcaption>Asking before processing used to crash the app. Now it says what to do.</figcaption>
+        </figure>
+        <figure class="rise paper">
+          <img src="assets/paper-title.png" width="790" height="320" alt="Title of the sample paper: Designing and evaluating a big data analytics approach for predicting students' success factors, by Kiran Fahd and Shah J. Miah, Journal of Big Data, 2023.">
+          <figcaption>The sample PDF: Fahd and Miah (2023), Journal of Big Data, open access under CC BY 4.0.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="how" id="how" aria-labelledby="how-h">
+    <div class="how-col">
+      <h2 id="how-h" class="rise">Run it yourself</h2>
+      <div class="step rise">
+        <h3>First, install it in a fresh environment.</h3>
+        <div class="call">
+<button class="copy" type="button" data-copy="install">Copy</button>
+<pre><code id="install">git clone https://github.com/rafsunsheikh/llama_cpp.git
+cd llama_cpp
+python3.13 -m venv .venv &amp;&amp; source .venv/bin/activate
+pip install -r requirements.txt
+streamlit run ask_multiple_pdfs.py</code></pre>
+        </div>
+        <p>transformers is held below version 5, because version 5 removed the text-to-text pipeline that Flan-T5 uses here.</p>
+      </div>
+      <div class="step rise">
+        <h3>Then upload a PDF and press Process.</h3>
+        <p>The 19-page sample paper gives 57,140 characters of text. The app cuts it into 72 pieces and turns each one into 384 numbers with all-MiniLM-L6-v2. That took 16.4 seconds, model loading included.</p>
+        <div class="resp" data-ui>
+          <div class="log">Documents processed successfully! <span class="hi">72 chunks are ready.</span></div>
+        </div>
+      </div>
+      <div class="step rise">
+        <h3>Ask, and check the answer against the page.</h3>
+        <p>LangChain's ConversationalRetrievalChain finds the 4 closest pieces and hands them to Flan-T5 with the chat so far. Short facts printed on the page come back well. Questions that need the whole paper do not. Set LLM_MODEL=google/flan-t5-large for the bigger model the 2024 version used.</p>
+        <div class="resp wide" data-ui>
+<pre class="log">$ RUN_MODEL_TESTS=1 pytest -q tests
+<span class="hi">7 passed</span> in 19.08s</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="trail" aria-labelledby="trail-h">
+    <div class="trail-head">
+      <h2 id="trail-h" class="rise">Why the name llama_cpp</h2>
+      <a class="btn rise" href="https://github.com/rafsunsheikh/llama_cpp">Browse the notebooks</a>
+    </div>
+    <div class="trail-body">
+      <div class="tabs" role="tablist" aria-label="Parts of the repo">
+        <button type="button" role="tab" id="tab-a" aria-controls="p-a" aria-selected="true">Ran again <small>December 2026</small></button>
+        <button type="button" role="tab" id="tab-b" aria-controls="p-b" aria-selected="false" tabindex="-1">2024 notebooks <small>Not rerun</small></button>
+        <button type="button" role="tab" id="tab-c" aria-controls="p-c" aria-selected="false" tabindex="-1">Limits <small>Read first</small></button>
+      </div>
+      <div>
+        <ul class="bands" role="tabpanel" id="p-a" aria-labelledby="tab-a">
+          <li><span class="what">ask_multiple_pdfs.py</span><p><b>The Streamlit app.</b> Runs with flan-t5-base and all-MiniLM-L6-v2. Answers in about 3 to 5 seconds on CPU, longer when the answer runs on.</p></li>
+          <li><span class="what">pdf_rag.py</span><p><b>The steps, pulled out of the app</b> so they can be tested: read, chunk, index, chain, and show a message safely.</p></li>
+          <li><span class="what">llama_cpp_script.py</span><p><b>A plain llama.cpp text completion.</b> In 2024 it used a quantized Zephyr model. I ran it with Qwen2.5-0.5B-Instruct (Q4_K_M) and the prompt “Once upon a time, there was a little girl”. It wrote one line that soon repeated itself: “She was always afraid of being judged and she didn't want to be seen as a good student.”</p></li>
+          <li><span class="what">tests/</span><p><b>Seven tests.</b> Six run in under a second. The seventh downloads both models and asks the sample paper which journal published it.</p></li>
+        </ul>
+        <ul class="bands" role="tabpanel" id="p-b" aria-labelledby="tab-b" hidden>
+          <li><span class="what">llama_cpp_notebook.ipynb</span><p><b>Llama-2-7B-chat through LangChain's LlamaCpp</b>, answering from a text file. Its saved output keeps two answers with their timings.</p></li>
+          <li><span class="what">llama_cpp_fresh.ipynb</span><p><b>The same chain over a Wikipedia page.</b> The saved timings show 1,430 prompt tokens read at about 1 token a second, so one answer took over 20 minutes. Its saved answer to “When was Yunus born?” gave the wrong month.</p></li>
+          <li><span class="what">local_flan_t5_with_langchain.ipynb</span><p><b>Flan-T5-large with instructor-base embeddings and a Chroma database</b> saved in db/. The idea that became the app.</p></li>
+          <li><span class="what">flan_t5_langchain.ipynb</span><p><b>Flan-T5-XXL through the Hugging Face Hub.</b> Needs a Hub token, so I did not rerun it.</p></li>
+          <li><span class="what">pdf_chat.ipynb</span><p><b>An unfinished try with OpenAI and Detectron2.</b> Its saved output stops after installing packages.</p></li>
+        </ul>
+        <ul class="bands" role="tabpanel" id="p-c" aria-labelledby="tab-c" hidden>
+          <li><span class="what">Short answers</span><p><b>Flan-T5 answers in a phrase,</b> not a paragraph. It was trained for that.</p></li>
+          <li><span class="what">No “I don't know”</span><p><b>It answers even when the PDF has nothing on the question,</b> as the France example shows.</p></li>
+          <li><span class="what">Text PDFs only</span><p><b>Scanned pages have no text layer,</b> so the app skips them. A PDF made only of scans is refused with a clear message.</p></li>
+          <li><span class="what">Memory only</span><p><b>The index lives in memory</b> and is rebuilt each time you press Process.</p></li>
+          <li><span class="what">Only as good as the pieces</span><p><b>The model sees 4 pieces, not the whole PDF.</b> When the search picks the wrong pieces, as with the authors question, the answer is wrong too.</p></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <div class="built">
+    <p>Built with</p>
+    <ul>
+      <li>LangChain</li><li>Flan-T5</li><li>FAISS</li><li>sentence-transformers</li><li>Streamlit</li><li>llama.cpp</li>
+    </ul>
+  </div>
+
+  <section class="credits" aria-labelledby="cred-h">
+    <h2 id="cred-h" class="rise">Credits</h2>
+    <ol>
+      <li><b>Sample PDF.</b> Kiran Fahd and Shah J. Miah, “Designing and evaluating a big data analytics approach for predicting students’ success factors”, Journal of Big Data 10:159 (2023), <a href="https://doi.org/10.1186/s40537-023-00835-z">doi.org/10.1186/s40537-023-00835-z</a>. CC BY 4.0.</li>
+      <li><b>App layout and chat bubbles.</b> Adapted from Alejandro AO's tutorial repo <a href="https://github.com/alejandro-ao/ask-multiple-pdfs">ask-multiple-pdfs</a>.</li>
+      <li><b>Models.</b> <a href="https://huggingface.co/google/flan-t5-base">google/flan-t5-base</a> (Apache 2.0), <a href="https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2">all-MiniLM-L6-v2</a> (Apache 2.0) and <a href="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF">Qwen2.5-0.5B-Instruct GGUF</a> (Apache 2.0).</li>
+      <li><b>Libraries.</b> LangChain (MIT), FAISS (MIT), sentence-transformers (Apache 2.0), Transformers (Apache 2.0), Streamlit (Apache 2.0), llama-cpp-python (MIT). Jost typeface, SIL Open Font License.</li>
+    </ol>
+  </section>
+</main>
+
+<footer>
+  <div class="tile t-state">
+    <p>A 2024 learning project, made to run again in 2026.</p>
+    <small>Code by Md Rafsun Sheikh. Answers on this page are copied from one recorded run and were not edited, except where one is cut short.</small>
+  </div>
+  <div class="tile t-nav">
+    <small>On this page</small>
+    <ul>
+      <li><a href="#differs">How it differs</a></li>
+      <li><a href="#show-h">The app, running</a></li>
+      <li><a href="#how">Run it yourself</a></li>
+      <li><a href="#trail-h">Notebooks and limits</a></li>
+    </ul>
+  </div>
+  <div class="tile t-run">
+    <small>Last run</small>
+    <p>December 2026<br>Python 3.13<br>macOS, Apple silicon</p>
+  </div>
+  <div class="tile t-mail">
+    <small>Repository</small>
+    <a href="https://github.com/rafsunsheikh/llama_cpp">github.com/rafsunsheikh/llama_cpp</a>
+  </div>
+  <div class="tile t-word" aria-hidden="true"><span>llama_cpp</span></div>
+  <a class="tile t-go" href="https://github.com/rafsunsheikh">
+    <span>More of my projects</span>
+    <svg width="56" height="56" viewBox="0 0 56 56" fill="none" aria-hidden="true"><path d="M12 44 44 12M18 12h26v26" stroke="currentColor" stroke-width="4"/></svg>
+  </a>
+</footer>
+
+<script>
+document.documentElement.classList.add('js');
+(function(){
+  // Replay panel: show one recorded answer at a time.
+  var btns=document.querySelectorAll('.replay-qs button'), turns=document.querySelectorAll('.turn');
+  function show(i){
+    btns.forEach(function(b){b.setAttribute('aria-pressed', b.dataset.q===String(i)?'true':'false')});
+    turns.forEach(function(t){t.hidden = t.dataset.a!==String(i)});
+  }
+  btns.forEach(function(b){b.addEventListener('click',function(){show(b.dataset.q)})});
+  show(0);
+
+  // Tabs
+  var tabs=[].slice.call(document.querySelectorAll('[role="tab"]'));
+  function sel(t,focus){
+    tabs.forEach(function(x){var on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;document.getElementById(x.getAttribute('aria-controls')).hidden=!on});
+    if(focus)t.focus();
+  }
+  tabs.forEach(function(t,i){
+    t.addEventListener('click',function(){sel(t)});
+    t.addEventListener('keydown',function(e){
+      if(e.key==='ArrowDown'||e.key==='ArrowRight'){e.preventDefault();sel(tabs[(i+1)%tabs.length],true)}
+      if(e.key==='ArrowUp'||e.key==='ArrowLeft'){e.preventDefault();sel(tabs[(i-1+tabs.length)%tabs.length],true)}
+    });
+  });
+
+  // Copy button
+  document.querySelectorAll('.copy').forEach(function(b){
+    b.addEventListener('click',function(){
+      var txt=document.getElementById(b.dataset.copy).textContent;
+      (navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(function(){b.textContent='Copied'},function(){b.textContent='Select and copy'});
+      setTimeout(function(){b.textContent='Copy'},1800);
+    });
+  });
+
+  // Section entrances, staggered
+  var items=document.querySelectorAll('.rise');
+  if(!('IntersectionObserver' in window)){items.forEach(function(el){el.classList.add('in')});return}
+  var io=new IntersectionObserver(function(es){
+    es.forEach(function(e){
+      if(!e.isIntersecting)return;
+      var sib=[].slice.call(e.target.parentNode.querySelectorAll(':scope > .rise'));
+      e.target.style.transitionDelay=(Math.max(0,sib.indexOf(e.target))*75)+'ms';
+      e.target.classList.add('in'); io.unobserve(e.target);
+    });
+  },{rootMargin:'0px 0px -8% 0px'});
+  items.forEach(function(el){io.observe(el)});
+})();
+</script>
+</body>
+</html>
